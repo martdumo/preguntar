@@ -1,0 +1,240 @@
+{
+  "tema_original": "Impacto del teletrabajo en la salud mental y riesgo de despido indirecto",
+  "kernel": "Teletrabajo: salud mental y riesgo despido indirecto.",
+  "subtemas": [
+    "¿Cuál es el impacto diferencial del teletrabajo en los niveles de estrés, aislamiento y burnout de los empleados?",
+    "¿Cómo influyen las dinámicas de gestión y la falta de supervisión en la percepción de equidad laboral durante el teletrabajo?",
+    "¿Existe una correlación entre la salud mental deteriorada y la disminución del rendimiento productivo que pueda ser utilizada como justificación para acciones disciplinarias indirectas?",
+    "¿Cuáles son los indicadores específicos de riesgo (comportamentales o de desempeño) que activan un proceso de despido indirecto en entornos de teletrabajo?",
+    "¿Qué políticas organizacionales y programas de apoyo son efectivos para mitigar el riesgo de despido indirecto asociado a problemas de salud mental en el teletrabajo?",
+    "¿Cuáles son las implicaciones legales y el marco normativo laboral específico que rige la responsabilidad del empleador en cuanto a la gestión de la salud mental de los empleados remotos y los procedimientos de despido indirecto, y cómo se alinean estas prácticas con la legislación vigente?"
+  ],
+  "procesados": [
+    "¿Cuál es el impacto diferencial del teletrabajo en los niveles de estrés, aislamiento y burnout de los empleados?",
+    "¿Cómo influyen las dinámicas de gestión y la falta de supervisión en la percepción de equidad laboral durante el teletrabajo?",
+    "¿Existe una correlación entre la salud mental deteriorada y la disminución del rendimiento productivo que pueda ser utilizada como justificación para acciones disciplinarias indirectas?",
+    "¿Cuáles son los indicadores específicos de riesgo (comportamentales o de desempeño) que activan un proceso de despido indirecto en entornos de teletrabajo?",
+    "¿Qué políticas organizacionales y programas de apoyo son efectivos para mitigar el riesgo de despido indirecto asociado a problemas de salud mental en el teletrabajo?",
+    "¿Cuáles son las implicaciones legales y el marco normativo laboral específico que rige la responsabilidad del empleador en cuanto a la gestión de la salud mental de los empleados remotos y los procedimientos de despido indirecto, y cómo se alinean estas prácticas con la legislación vigente?"
+  ],
+  "resultados": {
+    "¿Cuál es el impacto diferencial del teletrabajo en los niveles de estrés, aislamiento y burnout de los empleados?": {
+      "mapeo_fuentes": {
+        "subtema": "¿Cuál es el impacto diferencial del teletrabajo en los niveles de estrés, aislamiento y burnout de los empleados?",
+        "fuentes_recomendadas": [
+          {
+            "fuente": "google_general",
+            "justificacion": "Es la fuente más profesional para este subtema ya que permite acceder a artículos de investigación, estudios empíricos, tesis y revisiones sistemáticas publicadas por académicos. Es esencial para identificar patrones, correlaciones estadísticas y teorías psicológicas validadas sobre el impacto del teletrabajo en variables como el estrés, el aislamiento social y el burnout, proporcionando una base teórica sólida y evidencia científica.",
+            "articulo_detectado": null,
+            "portal_sugerido": null
+          },
+          {
+            "fuente": "google_general",
+            "justificacion": "Esta fuente es crucial para obtener estadísticas cuantificables y datos reales provenientes de informes de recursos humanos, encuestas corporativas o estudios gubernamentales. Permite medir el impacto diferencial del teletrabajo a nivel poblacional o sectorial (por ejemplo, tasas de rotación, ausentismo, o índices de bienestar reportados por empresas), ofreciendo una perspectiva práctica y basada en evidencia cuantitativa sobre la magnitud real del problema del estrés y el burnout en el contexto laboral actual.",
+            "articulo_detectado": null,
+            "portal_sugerido": null
+          }
+        ]
+      },
+      "consultas_ejecutables": {
+        "google_general": [
+          "teletrabajo AND estrés laboral OR ansiedad AND burnout",
+          "impacto diferencial teletrabajo sobre la salud mental empleados AND aislamiento social",
+          "efectos del trabajo remoto en el síndrome de desgaste profesional (burnout) AND fatiga emocional",
+          "comparativa estrés teletrabajo vs oficina AND bienestar psicológico trabajadores",
+          "aislamiento laboral OR desconexión social AND consecuencias negativas del home office",
+          "estrategias para mitigar burnout y aislamiento en entornos de teletrabajo",
+          "modelo híbrido (hybrid work) impacto en la productividad y niveles de estrés empleados AND soledad"
+        ]
+      }
+    },
+    "¿Cómo influyen las dinámicas de gestión y la falta de supervisión en la percepción de equidad laboral durante el teletrabajo?": {
+      "mapeo_fuentes": {
+        "subtema": "¿Cómo influyen las dinámicas de gestión y la falta de supervisión en la percepción de equidad laboral durante el teletrabajo?",
+        "fuentes_recomendadas": [
+          {
+            "fuente": "google_academico",
+            "justificacion": "Es la fuente más profesional para este subtema, ya que permite acceder a artículos de investigación, tesis y estudios revisados por pares (peer-reviewed) en campos como la psicología organizacional, la gestión de recursos humanos y las relaciones laborales. Proporciona el marco teórico necesario para entender las dinámicas de gestión, los modelos de equidad laboral y la literatura empírica sobre el impacto del teletrabajo.",
+            "articulo_detectado": null,
+            "portal_sugerido": null
+          },
+          {
+            "fuente": "datos_oficiales",
+            "justificacion": "Ofrece información estadística y reportes gubernamentales o de organismos internacionales que cuantifican el impacto del teletrabajo en la productividad, la satisfacción laboral y las condiciones de trabajo. Esta fuente es crucial para anclar la discusión teórica en datos reales y políticas públicas, permitiendo evaluar la magnitud del problema de la equidad laboral desde una perspectiva empírica y contextualizada.",
+            "articulo_detectado": null,
+            "portal_sugerido": null
+          }
+        ]
+      },
+      "consultas_ejecutables": {
+        "google_academico": [
+          "dinámicas de gestión y equidad laboral filetype:pdf teletrabajo",
+          "falta de supervisión percepción de justicia laboral remote work intitle:equity",
+          "liderazgo distribuido impacto en la equidad laboral teletrabajo author:",
+          "mecanismos de control gerencial y percepción de desigualdad trabajo a distancia filetype:pdf",
+          "autonomía vs supervisión equidad laboral telecommuting",
+          "influencia del estilo de gestión en la justicia organizacional teletrabajo",
+          "discriminación percibida en el teletrabajo filetype:pdf 'equidad' \"gestión\""
+        ],
+        "datos_oficiales": [
+          "site:.gob.ar OR site:.org \"equidad laboral\" AND teletrabajo AND \"gestión\" AND \"supervisión\" AND impacto",
+          "site:.gob.mx \"políticas laborales\" AND \"teletrabajo\" AND \"brechas de género\" AND \"percepción de justicia\" AND análisis estadístico",
+          "site:.org \"governance\" AND \"equidad organizacional\" AND \"dinámicas de equipo remoto\" AND \"control laboral\" report",
+          "site:.gob.es \"indicadores de equidad\" AND teletrabajo AND \"ausencia de supervisión\" AND \"satisfacción del empleado\" AND normativa",
+          "site:.org \"HR metrics\" AND \"teleworking\" AND \"disparidades laborales\" AND \"modelo de gestión\" AND correlación",
+          "site:.gob.co \"regulación laboral\" AND \"autonomía\" AND \"supervisión distribuida\" AND \"percepción de discriminación\" AND estudio",
+          "site:.org \"labor equity\" AND \"teletrabajo\" AND \"frameworks\" AND \"impacto de la gestión\" NEAR/3 \"fairness\" AND estadísticas"
+        ]
+      }
+    },
+    "¿Existe una correlación entre la salud mental deteriorada y la disminución del rendimiento productivo que pueda ser utilizada como justificación para acciones disciplinarias indirectas?": {
+      "mapeo_fuentes": {
+        "subtema": "¿Existe una correlación entre la salud mental deteriorada y la disminución del rendimiento productivo que pueda ser utilizada como justificación para acciones disciplinarias indirectas?",
+        "fuentes_recomendadas": [
+          {
+            "fuente": "google_academico",
+            "justificacion": "Es la fuente más profesional para encontrar estudios empíricos, artículos de investigación y meta-análisis que establecen la correlación estadística entre variables psicológicas (salud mental) y métricas de rendimiento productivo. Permite fundamentar la existencia o ausencia de la relación causal requerida por el subtema.",
+            "articulo_detectado": null,
+            "portal_sugerido": null
+          },
+          {
+            "fuente": "jurisprudencia_articulo",
+            "justificacion": "Es crucial para contextualizar la aplicación práctica del tema en un marco legal y organizacional. Ayuda a determinar cómo las instituciones laborales o los tribunales abordan la justificación de acciones disciplinarias indirectas basadas en condiciones de salud mental, proporcionando el marco normativo y las precedentes necesarias para validar si esta correlación puede ser utilizada como defensa o argumento legítimo en procesos disciplinarios.",
+            "articulo_detectado": null,
+            "portal_sugerido": null
+          }
+        ]
+      },
+      "consultas_ejecutables": {
+        "google_academico": [
+          "\"mental health decline\" AND \"productivity loss\" filetype:pdf",
+          "intitle: \"burnout\" AND \"job performance\" correlation review",
+          "\"psychological distress\" AND \"work output\" organizational behavior pdf",
+          "author: \"stress management\" AND \"performance metrics\" justification policy",
+          "\"impacto de la salud mental\" y \"rendimiento laboral\" estudio empírico filetype:pdf",
+          "\"acciones disciplinarias indirectas\" AND \"bienestar psicológico\" marco legal intitle:",
+          "\"depresión laboral\" correlación con \"eficiencia productiva\" revisión sistemática"
+        ],
+        "jurisprudencia_articulo": [
+          "nexo causal \"salud mental deteriorada\" y \"disminución del rendimiento productivo\" justificación sanción laboral jurisprudencia",
+          "responsabilidad patronal \"condiciones psíquicas\" y \"incapacidad temporal\" \"medidas disciplinarias indirectas\" artículo 242 Ley de Contrato de Trabajo",
+          "prueba de causalidad \"trastorno de salud mental\" y \"merma operativa\" justificación amonestación laboral jurisprudencia",
+          "límites a la capacidad laboral reducida \"salud mental\" y \"evaluación de desempeño\" marco legal \"enfermedad laboral\"",
+          "justificación de ausentismo por \"deterioro psíquico\" como fundamento para acciones correctivas indirectas jurisprudencia laboral artículo 143 Ley de Seguridad Social",
+          "correlación estadística \"salud mental\" y \"eficiencia laboral\" como argumento para mitigación de sanciones disciplinarias",
+          "deber de diligencia del empleador ante \"condiciones de salud mental\" y \"disminución productiva\" requisitos legales para acciones disciplinarias indirectas jurisprudencia"
+        ]
+      }
+    },
+    "¿Cuáles son los indicadores específicos de riesgo (comportamentales o de desempeño) que activan un proceso de despido indirecto en entornos de teletrabajo?": {
+      "mapeo_fuentes": {
+        "subtema": "¿Cuáles son los indicadores específicos de riesgo (comportamentales o de desempeño) que activan un proceso de despido indirecto en entornos de teletrabajo?",
+        "fuentes_recomendadas": [
+          {
+            "fuente": "google_academico",
+            "justificacion": "Es la fuente más profesional para obtener investigaciones académicas, artículos científicos y estudios empíricos que analizan modelos de comportamiento organizacional y desempeño laboral. Permite identificar indicadores específicos (KPIs, métricas de productividad, patrones de comunicación) vinculados al riesgo en entornos remotos, proporcionando un marco teórico sólido sobre cómo se definen los riesgos desde una perspectiva psicológica y gerencial.",
+            "articulo_detectado": null,
+            "portal_sugerido": null
+          },
+          {
+            "fuente": "jurisprudencia_articulo",
+            "justificacion": "Esta fuente es crucial porque aborda directamente el componente legal del despido indirecto. Ofrece precedentes judiciales, sentencias y artículos especializados que detallan los criterios y las pruebas específicas que la legislación laboral exige para justificar un proceso de terminación. Es esencial para determinar qué indicadores son legalmente válidos como 'indicadores de riesgo' en el contexto de teletrabajo, vinculando la teoría con la aplicación práctica del derecho laboral.",
+            "articulo_detectado": null,
+            "portal_sugerido": null
+          }
+        ]
+      },
+      "consultas_ejecutables": {
+        "google_academico": [
+          "\"indicadores de riesgo\" \"teletrabajo\" \"despido indirecto\" filetype:pdf",
+          "intitle: \"gestión del desempeño\" \"entornos remotos\" \"señales tempranas\" author:\"reciclaje laboral\"",
+          "\"factores psicosociales\" \"comportamiento organizacional\" \"terminación de contrato\" teletrabajo filetype:pdf",
+          "\"early warning systems\" \"performance metrics\" \"remote work\" \"riesgo laboral\" intitle: \"prevención de despido\"",
+          "\"indicadores conductuales\" \"burnout\" \"engagement\" \"desvinculación\" en el trabajo a distancia",
+          "filetype:pdf \"políticas de RRHH\" \"criterios de riesgo\" \"teletrabajo\" \"despido indirecto\"",
+          "\"modelos predictivos\" \"riesgo de rotación\" \"teletrabajo\" \"evaluación de desempeño\" author:\"gestión de talento\""
+        ],
+        "jurisprudencia_articulo": [
+          "\"Despido indirecto\" AND \"indicadores de riesgo\" AND \"teletrabajo\" AND (\"métricas de desempeño\" OR \"comportamiento\") AND \"prueba legal\"",
+          "\"Causales objetivas de despido\" AND \"entorno remoto\" AND \"parámetros de evaluación\" AND \"responsabilidad patronal\" AND \"legislación laboral\" \"Artículo 242\"",
+          "\"Indicadores conductuales graves\" AND \"teletrabajo\" AND \"proporcionalidad\" AND \"debido proceso\" AND \"prueba de incumplimiento\" AND \"Ley de Contrato de Trabajo\" \"Artículo 171\"",
+          "\"KPIs de desempeño\" AND \"riesgo laboral\" AND \"trabajo a distancia\" AND \"criterios de terminación contractual\" AND \"evidencia objetiva\" AND \"jurisprudencia\"",
+          "\"Faltas graves\" AND \"comportamiento laboral\" AND \"teletrabajo\" AND \"marco normativo\" AND \"despido indirecto\" AND (\"Artículo 243\")",
+          "\"Relación causal\" AND \"indicadores de riesgo\" AND \"rendimiento laboral\" AND \"entornos virtuales\" AND \"fundamentación legal\" AND \"jurisprudencia\"",
+          "\"Estándares de desempeño\" AND \"riesgo comportamental\" AND \"teletrabajo\" AND \"requisitos para la terminación\" AND \"principio de legalidad\" AND \"Ley de Teletrabajo\""
+        ]
+      }
+    },
+    "¿Qué políticas organizacionales y programas de apoyo son efectivos para mitigar el riesgo de despido indirecto asociado a problemas de salud mental en el teletrabajo?": {
+      "mapeo_fuentes": {
+        "subtema": "¿Qué políticas organizacionales y programas de apoyo son efectivos para mitigar el riesgo de despido indirecto asociado a problemas de salud mental en el teletrabajo?",
+        "fuentes_recomendadas": [
+          {
+            "fuente": "google_academico",
+            "justificacion": "Es la fuente más profesional para este subtema, ya que permite acceder a investigaciones académicas, estudios empíricos y artículos de revisión sobre psicología organizacional, gestión de recursos humanos, modelos de bienestar laboral y estrategias de mitigación de riesgos. Proporciona evidencia basada en la investigación sobre qué políticas (ej. flexibilidad, telemedicina, capacitación gerencial) han demostrado ser efectivas para reducir el estrés y prevenir problemas de salud mental en entornos de teletrabajo.",
+            "articulo_detectado": null,
+            "portal_sugerido": null
+          },
+          {
+            "fuente": "datos_oficiales",
+            "justificacion": "Es crucial para establecer el marco legal y regulatorio. Esta fuente permite identificar las leyes laborales, normativas de seguridad social y políticas gubernamentales que definen qué constituye un despido indirecto, las obligaciones del empleador respecto a la salud mental de los trabajadores y los requisitos legales para proporcionar ajustes razonables en el teletrabajo. Esto es fundamental para diseñar políticas organizacionales que sean legalmente sólidas y cumplan con la normativa vigente.",
+            "articulo_detectado": null,
+            "portal_sugerido": null
+          }
+        ]
+      },
+      "consultas_ejecutables": {
+        "google_academico": [
+          "políticas organizacionales AND 'salud mental' AND 'teletrabajo' AND 'prevención despido indirecto' filetype:pdf",
+          "riesgo laboral OR 'despido indirecto' AND 'bienestar psicológico' AND 'home office' intitle:\"estrategias de mitigación\"",
+          "programas de apoyo AND 'salud mental' AND 'entorno laboral remoto' AND efectividad author:",
+          "gestión del riesgo psicosocial AND 'teletrabajo' AND 'políticas HR' filetype:pdf",
+          "estrategias de retención AND 'salud mental' AND 'cultura organizacional' AND 'entorno laboral virtual' intitle:\"mitigación riesgos\"",
+          "impacto organizacional AND 'despido indirecto' AND 'teletrabajo' AND 'intervenciones psicológicas'",
+          "marco normativo AND 'apoyo psicológico' AND 'teletrabajo' AND 'políticas de bienestar' filetype:pdf"
+        ],
+        "datos_oficiales": [
+          "site:.gob.ar OR site:.org \"riesgo psicosocial\" teletrabajo \"despido indirecto\" políticas preventivas",
+          "site:.gob.mx \"marco normativo\" salud mental laboral \"teletrabajo\" mitigación riesgo de despido",
+          "site:.org \"programas de apoyo\" bienestar psicológico organizacional \"home office\" efectividad prevención estrés laboral",
+          "site:.gob.es \"legislación laboral\" protección trabajador \"salud mental\" teletrabajo discriminación empleo",
+          "site:.org \"mejores prácticas\" gestión de riesgos psicosociales empresas \"teletrabajo\" estrategias de retención talento",
+          "site:.gob.co \"políticas organizacionales\" deber del empleador salud mental \"riesgo laboral\" teletrabajo evidencia",
+          "site:.org \"estadísticas laborales\" impacto salud mental \"desempeño empleado\" teletrabajo programas de intervención gubernamentales"
+        ]
+      }
+    },
+    "¿Cuáles son las implicaciones legales y el marco normativo laboral específico que rige la responsabilidad del empleador en cuanto a la gestión de la salud mental de los empleados remotos y los procedimientos de despido indirecto, y cómo se alinean estas prácticas con la legislación vigente?": {
+      "mapeo_fuentes": {
+        "subtema": "¿Cuáles son las implicaciones legales y el marco normativo laboral específico que rige la responsabilidad del empleador en cuanto a la gestión de la salud mental de los empleados remotos y los procedimientos de despido indirecto, y cómo se alinean estas prácticas con la legislación vigente?",
+        "fuentes_recomendadas": [
+          {
+            "fuente": "google_general",
+            "justificacion": "Es fundamental para obtener análisis académicos, artículos de investigación y tesis que profundizan en la teoría del derecho laboral, la psicología organizacional y las implicaciones legales de la salud mental en el entorno de trabajo remoto. Proporciona el marco conceptual y la alineación teórica necesaria para entender cómo se interpretan las leyes vigentes.",
+            "articulo_detectado": null,
+            "portal_sugerido": null
+          },
+          {
+            "fuente": "google_general",
+            "justificacion": "Esta fuente es crucial para identificar sentencias judiciales (jurisprudencia) y artículos legales específicos que detallan la aplicación práctica de la normativa laboral. Permite analizar cómo los tribunales han resuelto casos concretos sobre responsabilidad del empleador en salud mental, procedimientos disciplinarios y despido indirecto, ofreciendo una visión directa y vinculante del marco normativo vigente.",
+            "articulo_detectado": null,
+            "portal_sugerido": null
+          }
+        ]
+      },
+      "consultas_ejecutables": {
+        "google_general": [
+          "responsabilidad empleador salud mental teletrabajo marco normativo laboral AND legislación vigente",
+          "procedimientos despido indirecto empleados remotos implicaciones legales y cumplimiento normativo",
+          "marco legal gestión salud mental trabajadores a distancia obligaciones del empleador AND derecho laboral",
+          "legislación laboral responsabilidad empresa bienestar psicológico teletrabajo AND desvinculación",
+          "límites legales gestión de estrés laboral empleados remotos OR salud mental teletrabajo requisitos obligatorios",
+          "análisis jurídico despido indirecto teletrabajo marco regulatorio y deber de cuidado del empleador",
+          "alineación prácticas laborales salud mental remoto normativa legal AND prevención riesgos psicosociales"
+        ]
+      }
+    }
+  },
+  "timestamp": "2026-05-26T18:30:33.469869",
+  "version": "2.0"
+}

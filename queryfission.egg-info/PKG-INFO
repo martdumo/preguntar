@@ -1,0 +1,1244 @@
+Metadata-Version: 2.4
+Name: queryfission
+Version: 2.0.0
+Summary: Sistema de Enrutamiento y Reformulación Multifuente
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Requires-Dist: ollama
+Requires-Dist: sentence-transformers
+Requires-Dist: pydantic>=2.0
+Requires-Dist: requests
+Requires-Dist: pyyaml
+Requires-Dist: streamlit
+
+# Proyecto: QueryFission v2 – Sistema de Enrutamiento y Reformulación Multifuente
+
+---
+
+Herramienta local que, ante un tema de investigación o una problemática, **no solo descompone el asunto en subtemas**, sino que también **determina inteligentemente dónde buscar** y **adapta el formato de las consultas al motor de destino** (Google General, Google Académico, Wikipedia, bases de jurisprudencia, foros técnicos, etc.). Todo controlado desde Python con modelos pequeños en local, optimizado para 12 GB de VRAM.
+
+La evolución de QueryFission transforma un generador de consultas genéricas en un **orquestador de estrategias de búsqueda**, capaz de cubrir ángulos académicos, legales, prácticos y enciclopédicos con precisión quirúrgica.
+
+---
+
+## 1. Metodología de División Inteligente y Enrutamiento Contextual
+
+### 1.1. División inicial del tema en subtemas (fase de descomposición)
+
+Se mantiene el enfoque original: la consulta del usuario pasa por un modelo de lenguaje liviano con instrucción estricta de desglose. Se trabaja con prompts que exigen una lista numerada de 4‑7 subtemas.
+
+```python
+import re
+
+def descomponer_en_subtemas(modelo, tema: str) -> list[str]:
+    prompt = (
+        "Actuá como un investigador. Desglosá el siguiente tema en subtemas o preguntas clave "
+        "que cubran distintos aspectos (mínimo 4, máximo 7). Respondé exclusivamente con una lista "
+        "numerada, una por línea, sin explicaciones ni saludos.\n"
+        f"Tema: {tema}"
+    )
+    respuesta = modelo.generar(prompt)
+    lineas = re.findall(r'^\s*\d+\.\s*(.*)', respuesta, re.MULTILINE)
+    return [linea.strip() for linea in lineas if linea.strip()]
+```
+
+### 1.2. **NUEVO**: Enrutamiento Contextual (Routing) – El paso intermedio clave
+
+Antes de generar consultas, el sistema ejecuta un **mapeo de fuentes**: clasifica cada subtema según el tipo de fuente donde es más probable encontrar información relevante.
+
+#### 1.2.1. Taxonomía de Fuentes Estructurada (Pydantic)
+
+```python
+from pydantic import BaseModel, validator, Field
+from typing import List, Literal, Optional
+
+class RecomendacionFuente(BaseModel):
+    fuente: Literal[
+        "wikipedia", 
+        "google_general", 
+        "google_academico", 
+        "jurisprudencia_articulo", 
+        "foros_tecnicos",
+        "datos_oficiales"
+    ]
+    justificacion: str = Field(..., min_length=10)
+    articulo_detectado: Optional[str] = None  # Para jurisprudencia: "Art. 242 LCT"
+    portal_sugerido: Optional[str] = None     # Ej: "site:cij.gov.ar"
+
+class MapeoSubtema(BaseModel):
+    subtema: str
+    fuentes_recomendadas: List[RecomendacionFuente]
+
+    @validator('fuentes_recomendadas')
+    def al_menos_una_fuente(cls, v):
+        if not v:
+            raise ValueError('Cada subtema debe tener al menos una fuente recomendada')
+        return v
+```
+
+#### 1.2.2. Prompt de Enrutamiento (Dónde buscar)
+
+```python
+def mapear_fuentes_para_subtema(modelo, subtema: str) -> MapeoSubtema:
+    prompt = (
+        "Sos un experto en metodología de investigación jurídica y académica. "
+        "Analizá el siguiente subtema y determiná en qué tipo de fuentes se encuentra la mejor información.\n\n"
+        "OPCIONES DE FUENTE (elegí solo las relevantes):\n"
+        "- 'wikipedia': Definiciones base, contexto histórico, conceptos generales enciclopédicos.\n"
+        "- 'google_general': Noticias, datos estadísticos actuales, grey literature, informes de ONGs.\n"
+        "- 'google_academico': Papers revisados por pares, tesis doctorales, estudios científicos (usar site:scholar.google.com).\n"
+        "- 'jurisprudencia_articulo': SI y SOLO SI el subtema involucra interpretación judicial de una ley, norma, código o artículo específico. Extraer número de artículo y ley.\n"
+        "- 'foros_tecnicos': Problemas prácticos de implementación, errores de software, consultas de comunidad (Reddit, StackOverflow, Law.SE).\n"
+        "- 'datos_oficiales': Estadísticas gubernamentales, informes de organismos internacionales (site:*.gob.*, site:*.org, site:who.int, site:inec.gob.ec, etc.).\n\n"
+        "INSTRUCCIONES ESPECIALES:\n"
+        "- Si la fuente es 'jurisprudencia_articulo', extraé el número de artículo y la ley en 'articulo_detectado' (ej: 'Art. 242 LCT', 'Art. 81 Código Penal').\n"
+        "- Si conocés un portal legal específico para la jurisdicción, sugerilo en 'portal_sugerido' (ej: 'site:cij.gov.ar', 'site:pjecz.gob.mx', 'site:csjn.gob.ar').\n"
+        "- Justificá brevemente cada elección en 'justificacion'.\n\n"
+        f"Subtema: {subtema}\n\n"
+        "Respondé EXCLUSIVAMENTE en JSON válido respetando el esquema Pydantic definido. Sin texto adicional."
+    )
+    
+    for intento in range(3):
+        try:
+            raw_response = modelo.generar_json(prompt)
+            return MapeoSubtema(**raw_response)
+        except Exception as e:
+            if intento == 2:
+                # Fallback: asignar google_general por defecto
+                return MapeoSubtema(
+                    subtema=subtema,
+                    fuentes_recomendadas=[RecomendacionFuente(
+                        fuente="google_general",
+                        justificacion="Fallback por error de parseo"
+                    )]
+                )
+            import time; time.sleep(1)
+```
+
+### 1.3. Reformulación Consciente del Destino (Qué buscar según dónde)
+
+La función de generación de consultas ahora recibe el tipo de fuente y aplica reglas diametralmente distintas para cada motor.
+
+#### 1.3.1. Diccionario de Operadores y Restricciones por Fuente
+
+```python
+REGLAS_POR_FUENTE = {
+    "wikipedia": {
+        "instruccion": (
+            "Generá consultas para Wikipedia. Usá títulos de artículos exactos o conceptos enciclopédicos. "
+            "NO usés preguntas completas. NO usés operadores filetype. "
+            "Incluí SIEMPRE 'site:es.wikipedia.org' o 'site:en.wikipedia.org' según el idioma del subtema. "
+            "Máximo 6 palabras por consulta."
+        ),
+        "max_palabras": 6,
+        "ejemplos": [
+            "site:es.wikipedia.org Teletrabajo",
+            "site:en.wikipedia.org Remote work psychology",
+            "site:es.wikipedia.org Salud mental laboral"
+        ]
+    },
+    "google_academico": {
+        "instruccion": (
+            "Generá consultas para Google Académico. Buscá títulos de papers, autores conocidos o metodologías. "
+            "Incluí operadores como 'filetype:pdf', 'intitle:', o términos como 'meta-analysis', 'systematic review', 'estudio empírico', 'revisión bibliográfica'. "
+            "Podés usar 'site:scholar.google.com' para forzar el motor. Máximo 8 palabras."
+        ),
+        "max_palabras": 8,
+        "ejemplos": [
+            "teletrabajo salud mental filetype:pdf meta-analysis",
+            "intitle:systematic review remote work anxiety",
+            "site:scholar.google.com burnout teletrabajo Latinoamérica"
+        ]
+    },
+    "jurisprudencia_articulo": {
+        "instruccion": (
+            "Generá consultas para buscar Jurisprudencia judicial. "
+            "SI hay un artículo detectado, usalo SIEMPRE entre comillas dobles exactas. "
+            "Agregá términos como 'jurisprudencia', 'tesis aislada', 'precedente vinculante', 'doctrina mayoritaria', nombres de cortes (CSJN, SCBA, TSJ, Suprema Corte, Corte IDH). "
+            "Usá operadores site: si se conoce el portal legal (ej: site:cij.gov.ar, site:pjecz.gob.mx, site:csjn.gob.ar, site:justicia.gob.ar). "
+            "Podés tener hasta 12 palabras por consulta por la complejidad legal."
+        ),
+        "max_palabras": 12,
+        "ejemplos": [
+            '"Artículo 81" Ley de Contrato de Trabajo jurisprudencia CSJN',
+            '"despido indirecto" "artículo 242" LCT tesis aislada',
+            'site:cij.gov.ar "teletrabajo" "modificación sustancial" jurisprudencia'
+        ]
+    },
+    "foros_tecnicos": {
+        "instruccion": (
+            "Generá consultas para foros de resolución de problemas prácticos. "
+            "Incluí palabras como 'error', 'fix', 'how to', 'alternativa a', 'solución', 'no funciona'. "
+            "Usá site:reddit.com, site:stackoverflow.com, site:law.stackexchange.com, site:github.com/discussions. "
+            "Máximo 8 palabras."
+        ),
+        "max_palabras": 8,
+        "ejemplos": [
+            "site:reddit.com instalar ollama windows error",
+            "site:stackoverflow.com python faiss gpu memory",
+            "site:law.stackexchange.com remote work psychological damage claim"
+        ]
+    },
+    "datos_oficiales": {
+        "instruccion": (
+            "Generá consultas para buscar datos oficiales de organismos públicos o internacionales. "
+            "Usá operadores site:*.gob.*, site:*.org, site:who.int, site:oecd.org, site:inec.gob.ec, etc. "
+            "Incluí términos como 'informe', 'estadística', 'encuesta', 'datos abiertos', 'dataset'. "
+            "Máximo 8 palabras."
+        ),
+        "max_palabras": 8,
+        "ejemplos": [
+            "site:who.int teletrabajo salud mental informe 2024",
+            "site:inec.gob.ec encuestas condiciones trabajo remoto",
+            "filetype:pdf site:oecd.org remote work productivity statistics"
+        ]
+    },
+    "google_general": {
+        "instruccion": (
+            "Generá consultas generales para Google. Variá sinónimos y usá operadores avanzados "
+            "(site:, intitle:, inurl:, -, filetype:pdf). Evitá preguntas retóricas. "
+            "Máximo 8 palabras."
+        ),
+        "max_palabras": 8
+    }
+}
+```
+
+#### 1.3.2. Generador Multifuente Actualizado
+
+```python
+def generar_consultas_multifuente(
+    modelo, 
+    mapeo: MapeoSubtema, 
+    consultas_por_fuente: int = 3
+) -> dict[str, list[str]]:
+    """
+    Genera consultas adaptadas al tipo de fuente para cada recomendación del mapeo.
+    Retorna un diccionario: {tipo_fuente: [lista_de_consultas]}
+    """
+    resultados = {}
+    
+    for fuente_info in mapeo.fuentes_recomendadas:
+        tipo_fuente = fuente_info.fuente
+        reglas = REGLAS_POR_FUENTE[tipo_fuente]
+        
+        # Inyección contextual especial para jurisprudencia
+        contexto_articulo = ""
+        if tipo_fuente == "jurisprudencia_articulo" and fuente_info.articulo_detectado:
+            contexto_articulo = (
+                f"\n⚠️ ARTÍCULO CLAVE (DEBES INCLUIRLO SIEMPRE ENTRE COMILLAS): "
+                f'"{fuente_info.articulo_detectado}"\n'
+            )
+        
+        # Inyección de portal sugerido si existe
+        contexto_portal = ""
+        if fuente_info.portal_sugerido:
+            contexto_portal = f"\nPortal legal sugerido: {fuente_info.portal_sugerido}\n"
+        
+        prompt = (
+            f"{reglas['instruccion']}\n"
+            f"{contexto_articulo}"
+            f"{contexto_portal}"
+            f"Ejemplos de formato válido: {reglas['ejemplos']}\n\n"
+            f"Generá exactamente {consultas_por_fuente} consultas de búsqueda en formato JSON estricto: "
+            '{{"consultas": ["consulta1", "consulta2", "consulta3"]}}\n\n'
+            f"Subtema de referencia: {mapeo.subtema}"
+        )
+        
+        try:
+            raw = modelo.generar_json(prompt)
+            consultas_crudas = raw.get("consultas", [])
+            
+            # Validación estricta de longitud por fuente
+            max_pal = reglas['max_palabras']
+            consultas_validadas = [
+                c.strip() for c in consultas_crudas 
+                if c and isinstance(c, str) and len(c.split()) <= max_pal and len(c.strip()) > 3
+            ][:consultas_por_fuente]
+            
+            if consultas_validadas:
+                resultados[tipo_fuente] = consultas_validadas
+                
+        except Exception as e:
+            # Fallback: generar consultas básicas con el subtema + operador de fuente
+            fallback = generar_fallback_consultas(mapeo.subtema, tipo_fuente, consultas_por_fuente)
+            if fallback:
+                resultados[tipo_fuente] = fallback
+                
+    return resultados
+
+
+def generar_fallback_consultas(subtema: str, tipo_fuente: str, cantidad: int) -> list[str]:
+    """Genera consultas básicas cuando falla la generación estructurada."""
+    operadores = {
+        "wikipedia": "site:es.wikipedia.org",
+        "google_academico": "filetype:pdf",
+        "jurisprudencia_articulo": "jurisprudencia",
+        "foros_tecnicos": "site:reddit.com",
+        "datos_oficiales": "site:*.gob.*",
+        "google_general": ""
+    }
+    prefijo = operadores.get(tipo_fuente, "")
+    palabras_clave = [p for p in subtema.split() if len(p) > 3][:4]
+    return [f"{prefijo} {' '.join(palabras_clave)}".strip() for _ in range(cantidad)]
+```
+
+### 1.4. Eliminación de duplicados con conciencia de fuente
+
+La deduplicación ahora se aplica **por tipo de fuente**, ya que consultas idénticas pueden ser válidas en contextos distintos.
+
+```python
+from sentence_transformers import SentenceTransformer, util
+
+def eliminar_duplicados_por_fuente(
+    consultas_por_fuente: dict[str, list[str]], 
+    umbral: float = 0.92
+) -> dict[str, list[str]]:
+    """Aplica deduplicación coseno independientemente para cada tipo de fuente."""
+    modelo_emb = SentenceTransformer('all-MiniLM-L6-v2', device='cpu')
+    resultados = {}
+    
+    for tipo_fuente, consultas in consultas_por_fuente.items():
+        if len(consultas) <= 1:
+            resultados[tipo_fuente] = consultas
+            continue
+            
+        embeddings = modelo_emb.encode(consultas, convert_to_tensor=True, show_progress_bar=False)
+        indices_a_borrar = set()
+        
+        for i in range(len(consultas)):
+            if i in indices_a_borrar:
+                continue
+            for j in range(i+1, len(consultas)):
+                if j in indices_a_borrar:
+                    continue
+                sim = util.cos_sim(embeddings[i], embeddings[j]).item()
+                if sim >= umbral:
+                    # Descartamos la más larga o la que apareció después
+                    if len(consultas[j]) >= len(consultas[i]):
+                        indices_a_borrar.add(j)
+                    else:
+                        indices_a_borrar.add(i)
+        
+        resultados[tipo_fuente] = [
+            q for idx, q in enumerate(consultas) if idx not in indices_a_borrar
+        ]
+    
+    return resultados
+```
+
+### 1.5. Planificación global y control de sesgo (actualizado)
+
+El paso de verificación de cobertura ahora considera si la combinación de fuentes recomendadas cubre todos los ángulos del tema original.
+
+```python
+def verificar_cobertura_multifuente(modelo, tema_original: str, subtemas: list[str]) -> list[str]:
+    """Verifica si la descomposición + fuentes cubren todos los ángulos importantes."""
+    subtemas_str = "\n".join(f"- {s}" for s in subtemas)
+    prompt = (
+        "Revisá la siguiente descomposición de un tema de investigación y determiná si falta algún ángulo importante.\n"
+        "Considerá perspectivas: académica, legal, práctica, estadística, histórica.\n"
+        "Respondé solo 'COMPLETO' o, si falta, 'FALTA: <nuevo subtema>'.\n\n"
+        f"Tema: {tema_original}\n"
+        f"Descomposición actual:\n{subtemas_str}"
+    )
+    respuesta = modelo.generar(prompt).strip()
+    
+    if respuesta.startswith("FALTA:"):
+        nuevo = respuesta.replace("FALTA:", "").strip()
+        if nuevo and nuevo not in subtemas:
+            return subtemas + [nuevo]
+    return subtemas
+```
+
+### 1.6. Reformulación con enfoque dual ampliado
+
+Para cada subtema, además de las consultas por fuente, se pueden generar variantes especializadas:
+- **Documentación oficial**: agregando `site:*.gov`, `site:*.org`, términos como "informe oficial", "normativa".
+- **Experiencia empírica**: añadiendo `reddit`, `stackoverflow`, "caso práctico", "lección aprendida".
+
+Esto se integra naturalmente en el diccionario `REGLAS_POR_FUENTE` bajo las claves `datos_oficiales` y `foros_tecnicos`.
+
+### 1.7. Validación opcional con motor de búsqueda multifuente
+
+Si se dispone de SearXNG, la validación ahora puede dirigir la consulta al motor específico configurado para cada tipo de fuente.
+
+```python
+def validar_consulta_multifuente(consulta: str, tipo_fuente: str, buscador) -> dict:
+    """
+    Valida una consulta contra SearXNG usando los motores apropiados para cada fuente.
+    Retorna métricas: número de resultados, snippet promedio, relevancia estimada.
+    """
+    motores_map = {
+        "wikipedia": "wikipedia,wikidata",
+        "google_academico": "google scholar",
+        "foros_tecnicos": "reddit,stackoverflow,github",
+        "jurisprudencia_articulo": "google,bing",  # Fallback web general
+        "datos_oficiales": "google,duckduckgo",
+        "google_general": "google,duckduckgo,brave"
+    }
+    
+    motores = motores_map.get(tipo_fuente, "google,duckduckgo")
+    
+    try:
+        resultados = buscador.buscar(consulta, engines=motores, max_results=10)
+        if not resultados:
+            return {"score": 0, "count": 0, "snippets": []}
+        
+        # Cálculo de score simple
+        score = len(resultados)
+        avg_snippet_len = sum(len(r.get('snippet', '')) for r in resultados) / len(resultados)
+        score += avg_snippet_len / 100  # Bonus por snippets informativos
+        
+        return {
+            "score": round(score, 2),
+            "count": len(resultados),
+            "snippets": [r.get('snippet', '')[:200] for r in resultados[:3]]
+        }
+    except Exception:
+        return {"score": 0, "count": 0, "snippets": [], "error": True}
+```
+
+### 1.8. Salida estructurada y exportación enriquecida
+
+La salida ahora se organiza como un **"Plan de Batalla"** para el investigador, separando claramente jurisdicciones, intenciones de búsqueda y fuentes.
+
+```markdown
+# Plan de Investigación: "Impacto del teletrabajo en la salud mental y riesgo de despido"
+
+*Generado por QueryFission v2 | 27/05/2026 | Modelo: gemma2:4b*
+
+---
+
+## Subtema: Efectos psicológicos del aislamiento laboral
+**Estrategia:** Contexto general → Evidencia académica → Foros reales.
+
+### 🔍 Wikipedia (Contexto Enciclopédico)
+| Consulta | Operadores | Longitud |
+|----------|-----------|----------|
+| `site:es.wikipedia.org Teletrabajo` | site: | 3 palabras |
+| `site:en.wikipedia.org Burnout psychology remote work` | site: | 5 palabras |
+
+### 🎓 Google Académico (Evidencia Científica)
+| Consulta | Operadores | Longitud |
+|----------|-----------|----------|
+| `teletrabajo salud mental filetype:pdf meta-analysis` | filetype: | 5 palabras |
+| `intitle:systematic review remote work anxiety depression 2023` | intitle: | 6 palabras |
+| `site:scholar.google.com burnout teletrabajo Latinoamérica` | site:, scholar | 4 palabras |
+
+### 💬 Foros / Casos Prácticos
+| Consulta | Plataforma | Longitud |
+|----------|-----------|----------|
+| `site:reddit.com "work from home" mental health tips` | Reddit | 6 palabras |
+| `site:law.stackexchange.com remote work psychological damage claim` | Law.SE | 6 palabras |
+
+---
+
+## Subtema: Despido indirecto por negativa a volver a la oficina
+**Estrategia:** Búsqueda de Jurisprudencia estricta por artículo + Doctrina laboral.
+
+### ⚖️ Jurisprudencia por Artículo
+*Artículo detectado: "Art. 242 LCT"*
+
+| Consulta | Portal sugerido | Longitud |
+|----------|----------------|----------|
+| `"Artículo 242" Ley de Contrato de Trabajo jurisprudencia cambio de sede` | - | 8 palabras |
+| `"despido indirecto" teletrabajo retorno oficina site:cij.gov.ar` | cij.gov.ar | 6 palabras |
+| `"Artículo 66" LCT trabajo a domicilio obligación empleador` | - | 7 palabras |
+| `precedente judicial "refuerzo de guards" covid return to office CSJN` | csjn.gob.ar | 8 palabras |
+
+### 🎓 Google Académico (Doctrina Laboral)
+| Consulta | Operadores | Longitud |
+|----------|-----------|----------|
+| `"cambio de lugar de prestación" teletrabajo doctrina laboral filetype:pdf` | filetype: | 6 palabras |
+| `intitle:despido indirecto teletrabajo Argentina 2020-2024` | intitle: | 6 palabras |
+
+---
+
+## 📊 Estadísticas del Plan
+- **Total de subtemas:** 2
+- **Consultas generadas:** 13 (únicas tras deduplicación)
+- **Distribución por fuente:** Wikipedia (2), Académico (5), Jurisprudencia (4), Foros (2)
+- **Consultas con operadores avanzados:** 100%
+- **Longitud promedio:** 5.8 palabras
+
+*Archivo guardado: `plan_investigacion_teletrabajo_20260527.md`*
+```
+
+El archivo se guarda automáticamente con nombre basado en el tema y fecha, y se puede visualizar en terminal, interfaz web mínima (Streamlit) o exportar a CSV/JSON para integración con otras herramientas.
+
+### 1.9. Persistencia del estado y reanudación (actualizado)
+
+El estado ahora incluye el mapeo de fuentes y las consultas por tipo, permitiendo reanudar desde cualquier punto del pipeline.
+
+```python
+import json, os
+from datetime import datetime
+
+ESTADO_ARCHIVO = "estado_queryfission_v2.json"
+
+def guardar_estado_v2(estado: dict):
+    """Guarda estado con información de fuentes y consultas por tipo."""
+    estado['timestamp'] = datetime.now().isoformat()
+    estado['version'] = '2.0'
+    with open(ESTADO_ARCHIVO, 'w', encoding='utf-8') as f:
+        json.dump(estado, f, indent=2, ensure_ascii=False)
+
+def cargar_estado_v2() -> dict:
+    """Carga estado previo si existe."""
+    if os.path.exists(ESTADO_ARCHIVO):
+        with open(ESTADO_ARCHIVO, 'r', encoding='utf-8') as f:
+            return json.load(f)
+    return {
+        "tema_original": "",
+        "kernel": "",
+        "subtemas": [],
+        "procesados": [],  # Lista de subtemas ya completados
+        "resultados": {}   # {subtema: {mapeo_fuentes, consultas_ejecutables}}
+    }
+```
+
+### 1.10. Control de respuestas estructuradas desde Python (actualizado)
+
+Se mantienen los esquemas Pydantic para validación automática, ahora extendidos para soportar el mapeo de fuentes.
+
+```python
+from pydantic import BaseModel, validator, Field
+from typing import List, Literal, Optional
+
+class ConsultasPorFuente(BaseModel):
+    consultas: List[str] = Field(..., min_items=1, max_items=7)
+    
+    @validator('consultas', each_item=True)
+    def consulta_no_vacia(cls, v):
+        if not v or len(v.strip()) < 3:
+            raise ValueError('Consulta demasiado corta o vacía')
+        return v.strip()
+
+def generar_consultas_validado(
+    modelo, 
+    subtema: str, 
+    tipo_fuente: str,
+    cantidad: int = 3
+) -> ConsultasPorFuente:
+    """Genera y valida consultas para una fuente específica."""
+    reglas = REGLAS_POR_FUENTE[tipo_fuente]
+    max_pal = reglas['max_palabras']
+    
+    prompt = (
+        f"{reglas['instruccion']}\n"
+        f"Generá exactamente {cantidad} consultas en JSON: "
+        '{{"consultas": ["q1", "q2", "q3"]}}\n\n'
+        f"Subtema: {subtema}"
+    )
+    
+    for intento in range(3):
+        try:
+            raw = modelo.generar_json(prompt)
+            resultado = ConsultasPorFuente(**raw)
+            # Validación adicional de longitud por palabra
+            filtradas = [q for q in resultado.consultas if len(q.split()) <= max_pal]
+            if filtradas:
+                return ConsultasPorFuente(consultas=filtradas[:cantidad])
+        except Exception:
+            import time; time.sleep(1)
+    
+    raise RuntimeError(f"No se pudieron generar consultas válidas para '{subtema}' en fuente '{tipo_fuente}'")
+```
+
+### 1.11. Control de fallos críticos y bloqueos 
+
+Se mantiene el sistema de reintentos con backoff exponencial, ahora con logging estructurado por subtema y fuente.
+
+```python
+import logging
+from pathlib import Path
+
+# Configuración de logging por ejecución
+LOG_DIR = Path("logs")
+LOG_DIR.mkdir(exist_ok=True)
+logging.basicConfig(
+    filename=LOG_DIR / f"queryfission_{datetime.now().strftime('%Y%m%d_%H%M')}.log",
+    level=logging.INFO,
+    format='%(asctime)s - %(levelname)s - [%(subtema)s:%(fuente)s] %(message)s',
+    extras={'subtema': '', 'fuente': ''}
+)
+
+def llamada_segura_con_contexto(modelo, prompt: str, subtema: str, fuente: str, max_reintentos: int = 3):
+    """Ejecuta llamada al modelo con logging contextual y manejo de errores."""
+    logger = logging.getLogger()
+    
+    for intento in range(max_reintentos):
+        try:
+            logger.info(f"Intento {intento+1}", extra={'subtema': subtema, 'fuente': fuente})
+            return modelo.generar(prompt)
+        except MemoryError:
+            # Acortar prompt y reintentar
+            prompt = prompt[:len(prompt)//2]
+            logger.warning(f"OOM - prompt recortado", extra={'subtema': subtema, 'fuente': fuente})
+            import time; time.sleep(30 * (2**intento))
+        except Exception as e:
+            logger.error(f"Error: {type(e).__name__}: {e}", extra={'subtema': subtema, 'fuente': fuente})
+            import time; time.sleep(30 * (2**intento))
+    
+    logger.critical(f"Fallo tras {max_reintentos} intentos", extra={'subtema': subtema, 'fuente': fuente})
+    return None
+```
+
+---
+
+## 2. Modo Kernel: Compresión de la Pregunta de Investigación
+
+*(Se mantiene sin cambios sustanciales, pero ahora el kernel se usa también para el enrutamiento)*
+
+### 2.1. Definición y Propósito
+- **Nombre:** `kernel-compress`
+- **Descripción:** Transforma la pregunta original en una representación mínima telegráfica que conserve conceptos clave. Esta compresión alimenta tanto la descomposición como el enrutamiento, reduciendo ruido y mejorando precisión.
+
+### 2.2. Activación
+El modo kernel se activa automáticamente si la pregunta supera las 30 palabras o contiene párrafos completos. También puede invocarse manualmente con `--kernel` en la CLI.
+
+### 2.3. Proceso de Compresión
+```python
+def comprimir_a_kernel(modelo, texto: str) -> str:
+    prompt = (
+        "Convertí el siguiente texto en una frase telegráfica (máximo 15 tokens) que conserve todos los conceptos clave y relaciones. "
+        "Sin artículos, sin relleno, solo palabras clave y conectores lógicos mínimos. "
+        "Nunca alteres nombres propios, acrónimos, números ni operadores de búsqueda.\n\n"
+        f"Texto original: {texto}"
+    )
+    for _ in range(3):
+        kernel = modelo.generar(prompt).strip()
+        if len(kernel.split()) <= 15:
+            # Verificación simple de overlap de términos importantes
+            originales = set(t.lower() for t in texto.split() if len(t) > 4)
+            kernel_terms = set(t.lower() for t in kernel.split())
+            if originales & kernel_terms:  # Al menos algún overlap
+                return kernel
+    # Fallback: primeras 10 palabras significativas
+    return " ".join([t for t in texto.split() if len(t) > 3][:10])
+```
+
+### 2.4. Reglas de Compresión
+- **Eliminar:** artículos, muletillas, frases de cortesía, redundancias.
+- **Conservar exactamente:** nombres de tecnologías, siglas (IoT, IA, LCT), fechas, nombres propios, términos en inglés, operadores de búsqueda.
+- **Estructura de salida:** única línea, sin mayúsculas forzadas excepto en nombres propios.
+
+**Ejemplo:**
+- Original: *"Me gustaría investigar acerca del impacto del teletrabajo en la salud mental de los trabajadores durante la pandemia, especialmente en países de Latinoamérica."*
+- Kernel: *"impacto teletrabajo salud mental trabajadores pandemia Latinoamérica"*
+
+### 2.5. Límites de Aplicación
+- Solo se comprime la pregunta de investigación inicial.
+- Si el texto ya es breve (≤ 15 tokens), se omite la compresión.
+- La compresión es puramente interna; el usuario siempre ve su redacción original en los reportes.
+
+---
+
+## 3. Tecnologías a Implementar
+
+### 3.1. Backend de Inferencia Local
+Se mantiene el uso de **Ollama** o **LM Studio** con modelos cuantizados. Modelo principal sugerido: **Gemma 2 4B (Q4_K_M)**. Alternativas: **Phi-3 mini 4K**, **Qwen2.5 3B**.
+
+```python
+import ollama
+
+def generar(prompt: str, sistema: str = "", modelo: str = "gemma2:4b") -> str:
+    messages = []
+    if sistema:
+        messages.append({'role': 'system', 'content': sistema})
+    messages.append({'role': 'user', 'content': prompt})
+    
+    response = ollama.chat(
+        model=modelo,
+        messages=messages,
+        options={'temperature': 0.1, 'num_predict': 256, 'top_p': 0.9}
+    )
+    return response['message']['content']
+
+def generar_json(prompt: str, modelo: str = "gemma2:4b") -> dict:
+    """Genera respuesta en formato JSON usando el parámetro format de Ollama."""
+    response = ollama.chat(
+        model=modelo,
+        messages=[{'role': 'user', 'content': prompt}],
+        format='json',
+        options={'temperature': 0.1, 'num_predict': 512}
+    )
+    import json
+    return json.loads(response['message']['content'])
+```
+
+### 3.2. Motor de Búsqueda para Validación (SearXNG)
+Se mantiene la integración opcional con **SearXNG** en Docker, ahora con soporte para dirigir consultas a motores específicos según la fuente.
+
+```python
+import requests
+
+class BuscadorMultifuente:
+    def __init__(self, base_url: str = "http://localhost:8080"):
+        self.base_url = base_url
+    
+    def buscar(self, consulta: str, engines: str = "google,duckduckgo", max_results: int = 10) -> list:
+        params = {"q": consulta, "format": "json", "engines": engines, "results": max_results}
+        try:
+            resp = requests.get(f"{self.base_url}/search", params=params, timeout=15)
+            resp.raise_for_status()
+            data = resp.json()
+            return data.get("results", [])
+        except Exception as e:
+            print(f"Error en búsqueda: {e}")
+            return []
+```
+
+### 3.3. Herramientas de Procesamiento de Texto
+- `re` para limpieza y parseo de respuestas.
+- `SentenceTransformer` (all-MiniLM-L6-v2) para embeddings en deduplicación (CPU).
+- `Pydantic` para validación de estructuras JSON.
+- `yaml` para configuración centralizada.
+
+### 3.4. Framework de Orquestación (Simplificado)
+QueryFission v2 utiliza un orquestador secuencial que coordina las etapas como funciones puras, manteniendo previsibilidad y bajo consumo de memoria.
+
+```python
+class QueryFissionEngineV2:
+    def __init__(self, modelo, buscador=None, config: dict = None):
+        self.modelo = modelo
+        self.buscador = buscador
+        self.config = config or {}
+        
+    def run(self, tema_usuario: str) -> dict:
+        """Ejecuta el pipeline completo de QueryFission v2."""
+        # 1. Kernel Compress (opcional)
+        kernel = comprimir_a_kernel(self.modelo, tema_usuario) if self.config.get('usar_kernel', True) else tema_usuario
+        
+        # 2. Descomposición en subtemas
+        subtemas = descomponer_en_subtemas(self.modelo, kernel)
+        
+        # 3. Verificación de cobertura multifuente
+        subtemas = verificar_cobertura_multifuente(self.modelo, tema_usuario, subtemas)
+        
+        resultado_final = {}
+        
+        # 4. Loop principal: Enrutamiento → Generación Específica → Deduplicación → Validación
+        for subtema in subtemas:
+            print(f"🔄 Procesando: {subtema}")
+            
+            # Paso A: ¿Dónde busco? (Enrutamiento)
+            mapeo = mapear_fuentes_para_subtema(self.modelo, subtema)
+            
+            # Paso B: ¿Qué busco en cada lugar? (Generación multifuente)
+            consultas_por_tipo = generar_consultas_multifuente(
+                self.modelo, 
+                mapeo, 
+                consultas_por_fuente=self.config.get('consultas_por_fuente', 3)
+            )
+            
+            # Paso C: Deduplicación por fuente
+            consultas_por_tipo = eliminar_duplicados_por_fuente(consultas_por_tipo)
+            
+            # Paso D: Validación opcional con buscador
+            if self.buscador and self.config.get('validar_con_buscador', False):
+                for tipo, consultas in list(consultas_por_tipo.items()):
+                    validadas = []
+                    for q in consultas:
+                        metrics = validar_consulta_multifuente(q, tipo, self.buscador)
+                        if metrics['score'] > 0:  # Umbral configurable
+                            validadas.append(q)
+                    if validadas:
+                        consultas_por_tipo[tipo] = validadas
+                    else:
+                        del consultas_por_tipo[tipo]  # Eliminar fuente sin resultados
+            
+            resultado_final[subtema] = {
+                "mapeo_fuentes": mapeo.model_dump(),
+                "consultas_ejecutables": consultas_por_tipo
+            }
+            
+            # Guardar progreso para reanudación
+            guardar_estado_v2({
+                "tema_original": tema_usuario,
+                "kernel": kernel,
+                "subtemas": subtemas,
+                "procesados": list(resultado_final.keys()),
+                "resultados": resultado_final
+            })
+            
+        return resultado_final
+```
+
+### 3.5. Base de Datos de Sesión (SQLite) - Opcional
+Para mantener registro histórico de temas procesados y sus consultas, con soporte para fuentes múltiples.
+
+```sql
+-- Tabla principal de temas
+CREATE TABLE IF NOT EXISTS tema (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    texto_original TEXT NOT NULL,
+    kernel TEXT,
+    fecha_creacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    modelo_usado TEXT,
+    config_snapshot JSON
+);
+
+-- Subtemas con mapeo de fuentes
+CREATE TABLE IF NOT EXISTS subtema (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tema_id INTEGER NOT NULL,
+    texto TEXT NOT NULL,
+    mapeo_fuentes JSON,  -- Almacena el JSON de MapeoSubtema
+    FOREIGN KEY(tema_id) REFERENCES tema(id) ON DELETE CASCADE
+);
+
+-- Consultas por fuente
+CREATE TABLE IF NOT EXISTS consulta (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    subtema_id INTEGER NOT NULL,
+    tipo_fuente TEXT NOT NULL,  -- wikipedia, google_academico, etc.
+    consulta_texto TEXT NOT NULL,
+    longitud_palabras INTEGER,
+    score_validacion REAL,
+    fecha_generacion TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(subtema_id) REFERENCES subtema(id) ON DELETE CASCADE,
+    UNIQUE(subtema_id, tipo_fuente, consulta_texto)
+);
+```
+
+### 3.6. Entornos Conda
+```bash
+conda create -n queryfission python=3.10 -y
+conda activate queryfission
+pip install ollama sentence-transformers pydantic requests pyyaml
+# Opcional para interfaz web
+pip install streamlit
+```
+
+### 3.7. Interfaz de Usuario
+
+#### CLI Mejorada
+```bash
+# Uso básico
+python queryfission.py "impacto de la inteligencia artificial en la educación superior"
+
+# Con kernel y validación
+python queryfission.py "teletrabajo salud mental legislación argentina" --kernel --validar
+
+# Modo jurisprudencia directa (salta descomposición)
+python queryfission.py --jurisprudencia "Art. 242 LCT despido indirecto" --portal "site:cij.gov.ar"
+
+# Configuración personalizada
+python queryfission.py "tema" --config config_personal.yaml
+```
+
+#### Interfaz Web Mínima con Streamlit (opcional)
+```python
+# app.py
+import streamlit as st
+from queryfission import QueryFissionEngineV2, cargar_configuracion, ModeloLocal
+
+st.set_page_config(page_title="QueryFission v2", layout="wide")
+st.title("🔍 QueryFission v2 – Planificador de Búsquedas Inteligente")
+
+tema = st.text_area("Tema de investigación:", height=100)
+col1, col2 = st.columns(2)
+with col1:
+    usar_kernel = st.checkbox("Usar compresión kernel", value=True)
+    validar = st.checkbox("Validar con buscador", value=False)
+with col2:
+    modelo = st.selectbox("Modelo", ["gemma2:4b", "phi3:mini", "qwen2.5:3b"])
+    consultas_por_fuente = st.slider("Consultas por fuente", 2, 5, 3)
+
+if st.button("Generar Plan de Búsqueda", type="primary"):
+    with st.spinner("🧠 Analizando fuentes y generando consultas..."):
+        config = cargar_configuracion()
+        config.update({
+            'usar_kernel': usar_kernel,
+            'validar_con_buscador': validar,
+            'consultas_por_fuente': consultas_por_fuente
+        })
+        modelo_local = ModeloLocal(modelo_name=modelo, config=config)
+        buscador = BuscadorMultifuente() if validar else None
+        
+        engine = QueryFissionEngineV2(modelo_local, buscador, config)
+        resultados = engine.run(tema)
+        
+        # Mostrar resultados en formato enriquecido
+        st.markdown(generar_markdown_enriquecido(resultados, tema))
+        
+        # Botón de descarga
+        st.download_button(
+            "📥 Descargar plan (.md)",
+            data=generar_markdown_enriquecido(resultados, tema),
+            file_name=f"plan_{tema[:30].replace(' ', '_')}.md",
+            mime="text/markdown"
+        )
+```
+
+### 3.8. Configuración Centralizada (`config.yaml`)
+```yaml
+# config.yaml
+modelo: gemma2:4b
+endpoint: http://localhost:11434
+temperature: 0.1
+num_predict: 256
+
+# Parámetros del pipeline
+usar_kernel: true
+consultas_por_fuente: 3
+max_palabras_consulta_default: 8
+umbral_deduplicacion: 0.92
+
+# Validación opcional
+validar_con_buscador: false
+searxng_url: http://localhost:8080
+score_minimo_validacion: 1.0
+
+# Persistencia
+guardar_estado: true
+estado_archivo: "estado_queryfission_v2.json"
+salida_formato: "markdown"  # markdown, csv, json
+
+# Logging
+log_level: "INFO"
+log_dir: "logs"
+```
+
+---
+
+## 4. Arquitectura General del Sistema v2
+
+La arquitectura ahora es **lineal con ramificación por fuente**, manteniendo puntos de control y reanudación:
+
+```
+Usuario → (1) Kernel Compress (opcional) 
+        → (2) Descomponer en Subtemas 
+        → (3) Verificar cobertura multifuente
+        → (4) Para cada subtema:
+              ├─ (4a) Mapear fuentes recomendadas (Routing)
+              ├─ (4b) Para cada fuente: Generar consultas específicas
+              ├─ (4c) Deduplicar por tipo de fuente
+              └─ (4d) Validar con buscador (opcional, por fuente)
+        → (5) Exportar resultados en formato enriquecido
+```
+
+Todo está orquestado por `QueryFissionEngineV2`, que mantiene el estado en JSON y usa SQLite para persistencia opcional. La comunicación con el LLM está aislada en un módulo `backend.py` que abstrae Ollama/LM Studio.
+
+```python
+def main():
+    config = cargar_configuracion()
+    modelo = ModeloLocal(config)
+    buscador = BuscadorMultifuente() if config['validar_con_buscador'] else None
+
+    engine = QueryFissionEngineV2(modelo, buscador, config)
+    tema = obtener_tema_de_usuario()  # Desde CLI, archivo o input interactivo
+    
+    print(f"🚀 Iniciando QueryFission v2 para: {tema[:100]}...")
+    resultados = engine.run(tema)
+    
+    # Exportar en formato elegido
+    formato = config.get('salida_formato', 'markdown')
+    if formato == 'markdown':
+        contenido = generar_markdown_enriquecido(resultados, tema)
+    elif formato == 'csv':
+        contenido = generar_csv_export(resultados)
+    else:
+        contenido = json.dumps(resultados, indent=2, ensure_ascii=False)
+    
+    guardar_archivo(contenido, tema, formato)
+    print(f"✅ Plan guardado: {obtener_nombre_archivo(tema, formato)}")
+```
+
+El sistema escala bien porque cada subtema y cada fuente son independientes, procesándose en secuencia sin exceder VRAM. El paso de kernel evita prompts largos, y la deduplicación por fuente reduce redundancias sin perder cobertura.
+
+---
+
+## 5. Stack Tecnológico Detallado
+
+### 5.1. Configuración del Modelo de Inferencia
+```bash
+# Descargar modelos recomendados
+ollama pull gemma2:4b      # Balance calidad/velocidad
+ollama pull phi3:mini      # Más rápido, buena adherencia a instrucciones
+ollama pull qwen2.5:3b     # Alternativa ligera
+```
+
+Configuración Python:
+```python
+class ModeloLocal:
+    def __init__(self, model_name: str = "gemma2:4b", config: dict = None):
+        self.model_name = model_name
+        self.config = config or {}
+        self.client = ollama.Client(host=config.get('endpoint', 'http://localhost:11434'))
+    
+    def generar(self, prompt: str, sistema: str = "") -> str:
+        messages = []
+        if sistema:
+            messages.append({'role': 'system', 'content': sistema})
+        messages.append({'role': 'user', 'content': prompt})
+        
+        response = self.client.chat(
+            model=self.model_name,
+            messages=messages,
+            options={
+                'temperature': self.config.get('temperature', 0.1),
+                'num_predict': self.config.get('num_predict', 256),
+                'top_p': self.config.get('top_p', 0.9)
+            }
+        )
+        return response['message']['content']
+    
+    def generar_json(self, prompt: str) -> dict:
+        import json
+        response = self.client.chat(
+            model=self.model_name,
+            messages=[{'role': 'user', 'content': prompt}],
+            format='json',
+            options={'temperature': 0.1, 'num_predict': 512}
+        )
+        return json.loads(response['message']['content'])
+```
+
+### 5.2. Gestión de la Ventana de Contexto
+Los modelos de 2-4B tienen contextos de 4K-8K tokens. La entrada típica (kernel + prompt de enrutamiento) ocupa <800 tokens. La generación de consultas por subtema es aún más ligera (<200 tokens). **No se requiere chunking**.
+
+En la deduplicación, los embeddings se calculan en CPU con `SentenceTransformer` sin consumir VRAM.
+
+### 5.3. Mecanismos de Fallback Robustos
+- Si el LLM no responde en JSON válido → caída a extracción de líneas + validación Pydantic.
+- Si la descomposición devuelve <3 subtemas → reintroducir pregunta original con temperatura 0.3.
+- Si el enrutamiento falla en asignar fuentes → asignar `google_general` por defecto con logging.
+- Si la validación de búsqueda falla (SearXNG caído) → omitir paso y mostrar advertencia.
+- El estado guardado permite reanudar desde el último subtema/fuente exitoso.
+
+### 5.4. Validación y Pruebas Unitarias
+```python
+def test_pipeline_v2():
+    """Prueba integral del pipeline QueryFission v2."""
+    engine = crear_engine_prueba()
+    
+    # Test 1: Kernel compressor
+    kernel = comprimir_a_kernel(engine.modelo, "Me gustaría investigar el impacto del teletrabajo")
+    assert len(kernel.split()) <= 15
+    assert "teletrabajo" in kernel.lower()
+    
+    # Test 2: Descomposición
+    subtemas = descomponer_en_subtemas(engine.modelo, kernel)
+    assert 4 <= len(subtemas) <= 7
+    
+    # Test 3: Enrutamiento
+    for sub in subtemas[:2]:  # Probar con 2 subtemas
+        mapeo = mapear_fuentes_para_subtema(engine.modelo, sub)
+        assert len(mapeo.fuentes_recomendadas) >= 1
+        for f in mapeo.fuentes_recomendadas:
+            assert f.fuente in REGLAS_POR_FUENTE
+    
+    # Test 4: Generación multifuente
+    for sub in subtemas[:1]:
+        mapeo = mapear_fuentes_para_subtema(engine.modelo, sub)
+        consultas = generar_consultas_multifuente(engine.modelo, mapeo, consultas_por_fuente=2)
+        for tipo, lista in consultas.items():
+            assert 1 <= len(lista) <= 2
+            for q in lista:
+                assert len(q.split()) <= REGLAS_POR_FUENTE[tipo]['max_palabras']
+    
+    # Test 5: Deduplicación
+    duplicadas = {"google_general": ["query test", "query test", "otra query"]}
+    sin_dups = eliminar_duplicados_por_fuente(duplicadas)
+    assert len(sin_dups["google_general"]) == 2
+    
+    print("✅ Todos los tests pasaron")
+```
+
+### 5.5. Consideraciones de Rendimiento (12 GB VRAM)
+| Componente | Uso VRAM | Notas |
+|------------|----------|-------|
+| Gemma 2 4B Q4_K_M | ~3.5 GB | Modelo principal |
+| Phi-3 mini Q4 | ~2.2 GB | Alternativa más rápida |
+| Embeddings (all-MiniLM-L6-v2) | 0 GB (CPU) | 80 MB RAM |
+| Deduplicación (100 consultas) | <0.1 GB | Operación en CPU |
+| **Total típico** | **~4 GB** | Deja 8 GB para sistema/otras apps |
+
+**Tiempo de ejecución estimado** para un tema típico (2-3 subtemas, 3 fuentes cada uno):
+- Kernel + Descomposición: ~8 segundos
+- Enrutamiento (por subtema): ~3 segundos c/u
+- Generación multifuente: ~4 segundos por fuente
+- Deduplicación + Validación: ~2 segundos
+- **Total: 25-40 segundos** en RTX 3060 12GB
+
+---
+
+## 6. Fundamentos y Estado del Arte
+
+### 6.1. Reformulación de consultas (Query Reformulation)
+En recuperación de información, reformular una consulta permite superar la "brecha léxica" entre la necesidad del usuario y el vocabulario de los documentos. Técnicas como expansión con sinónimos, uso de tesauros y generación de múltiples facetas mejoran la cobertura. Trabajos recientes usan LLMs para generar variantes (HyDE, Query2Doc) que capturan distintos aspectos de la intención de búsqueda.
+
+**QueryFission v2 añade**: la dimensión de *destino de búsqueda*, adaptando la reformulación al motor específico (Wikipedia vs. Google Scholar vs. portales legales), lo que aumenta la precisión y reduce el ruido.
+
+### 6.2. Descomposición de preguntas complejas
+En sistemas de QA, descomponer una pregunta en subpreguntas permite abordar cada parte con fuentes especializadas. En nuestro caso, la descomposición se alinea con la "facet generation" de búsquedas exploratorias: identificamos los ejes principales (salud, productividad, legislación) y para cada uno lanzamos consultas afinadas.
+
+**QueryFission v2 añade**: el paso intermedio de *enrutamiento por fuente*, que clasifica cada faceta según el tipo de repositorio más probable que contenga información relevante.
+
+### 6.3. Búsqueda generativa y enrutamiento inteligente
+El paradigma de "Generate-then-Retrieve" propone generar múltiples consultas o documentos hipotéticos para luego recuperar evidencia. Nuestro enfoque es más ligero: nos quedamos en la generación de consultas, pero con *conciencia del destino*, dejando la recuperación al motor de búsqueda especializado.
+
+Trabajos recientes en "source-aware query generation" (ACL 2024) validan que adaptar el formato de la consulta al tipo de fuente mejora significativamente la precisión de los resultados recuperados.
+
+---
+
+## 7. Tecnologías y Modelos Viables en 12 GB de VRAM
+
+Se mantienen las mismas opciones que en la versión anterior, optimizadas para la carga adicional del enrutamiento:
+
+| Modelo | VRAM (Q4) | Velocidad | Adecuado para |
+|--------|-----------|-----------|---------------|
+| **Gemma 2 2B** | ~1.5 GB | ⚡⚡⚡⚡⚡ | Descomposición + enrutamiento básico |
+| **Phi-3 mini 4K** | ~2.2 GB | ⚡⚡⚡⚡ | Reformulación multifuente, buena adherencia a instrucciones |
+| **Qwen2.5 3B** | ~2.8 GB | ⚡⚡⚡ | Balance calidad/velocidad para jurisprudencia |
+| **Gemma 2 4B** | ~3.5 GB | ⚡⚡⚡ | Calidad superior en enrutamiento complejo |
+| **Mistral 7B Q4** | ~5.5 GB | ⚡⚡ | Máxima calidad de razonamiento (si se dispone de VRAM) |
+
+**Embeddings**: `all-MiniLM-L6-v2` (~22M parámetros) ocupa 80 MB en RAM, se ejecuta en CPU.
+
+**Recomendación**: Usar **Phi-3 mini** para desarrollo rápido y **Gemma 2 4B** para producción con temas legales complejos.
+
+---
+
+## 8. Diseño de Sistemas de Razonamiento Avanzado sobre Conocimiento Estructurado
+
+Aunque QueryFission v2 es una herramienta de generación de consultas, se puede extender fácilmente a un sistema de **"Investigación Asistida Completa"** donde, tras obtener las consultas, se ejecuten las búsquedas automáticamente y se resuma el contenido recuperado.
+
+La arquitectura por capas descrita en documentos anteriores se puede acoplar fácilmente:
+1. **Capa de Generación** (QueryFission v2): produce consultas adaptadas por fuente.
+2. **Capa de Búsqueda Híbrida**: ejecuta consultas en SearXNG con motores específicos.
+3. **Capa de Extracción**: usa `trafilatura` o `readability-lxml` para limpiar snippets.
+4. **Capa de Síntesis**: resume hallazgos por subtema y fuente usando el mismo LLM local.
+5. **Capa de Grafo de Conocimiento** (opcional): conecta conceptos extraídos para visualización.
+
+De esta manera, QueryFission v2 se convierte en el **módulo frontal inteligente** de un pipeline RAG completo, manteniendo la ventaja de ejecución 100% local y control total sobre la privacidad de la investigación.
+
+---
+
+## 9. Guía de Implementación Paso a Paso (v2)
+
+1. **Configurar entorno Conda** y clonar repositorio.
+   ```bash
+   conda create -n queryfission python=3.10 -y && conda activate queryfission
+   pip install -r requirements.txt
+   ```
+
+2. **Instalar y levantar Ollama** con el modelo elegido.
+   ```bash
+   ollama pull gemma2:4b
+   ollama serve  # Si no corre como servicio
+   ```
+
+3. **Escribir el módulo `kernel_compress`** y probarlo con casos edge.
+
+4. **Implementar descomposición** y su parseo robusto con regex + fallback.
+
+5. **Implementar enrutamiento contextual**:
+   - Definir esquemas Pydantic para `RecomendacionFuente` y `MapeoSubtema`.
+   - Crear prompt de enrutamiento con taxonomía de fuentes.
+   - Implementar validación y fallback.
+
+6. **Actualizar generador de consultas** para soporte multifuente:
+   - Definir `REGLAS_POR_FUENTE` con instrucciones y ejemplos por tipo.
+   - Implementar inyección contextual para jurisprudencia (artículo entre comillas).
+   - Agregar validación estricta de longitud por fuente.
+
+7. **Agregar deduplicación por fuente** usando embeddings en CPU.
+
+8. **Integrar SearXNG (opcional)** con mapeo de motores por fuente y función de puntuación.
+
+9. **Crear CLI mejorada** con flags `--kernel`, `--validar`, `--jurisprudencia`, `--config`.
+
+10. **Implementar exportación enriquecida** a Markdown con tablas, estadísticas y formato legible.
+
+11. **Añadir persistencia de estado v2** con soporte para reanudación por subtema/fuente.
+
+12. **Escribir tests unitarios** para cada componente crítico (kernel, enrutamiento, generación, deduplicación).
+
+13. **Empaquetar como aplicación Python** con `pyproject.toml` y `pip install -e .`.
+
+14. **(Opcional) Desarrollar interfaz Streamlit** para usuarios no técnicos.
+
+---
+
+## 10. Optimizaciones Clave para 12 GB de VRAM
+
+- ✅ Usar modelos de 2–4B en Q4_K_M (nunca Q8 o sin cuantizar).
+- ✅ Realizar llamadas secuenciales, nunca en paralelo, para controlar picos de VRAM.
+- ✅ Limitar `num_predict` a 128-256 tokens para consultas (suficiente para 8-12 palabras).
+- ✅ Cargar modelo de embeddings en CPU explícitamente: `SentenceTransformer(..., device='cpu')`.
+- ✅ No almacenar grandes cantidades de texto en memoria; trabajar con generadores y escribir resultados incrementalmente.
+- ✅ Usar `torch.cuda.empty_cache()` entre subtemas si se detecta fragmentación de VRAM.
+- ✅ Para jurisprudencia, pre-cargar listas de portales legales por país para inyección automática de `site:`.
+
+---
+
+## 11. Comparativa y Recomendaciones Finales
+
+| Herramienta / Enfoque | Complejidad | Cobertura | Precisión por Fuente | Velocidad | Dependencia de Internet |
+|----------------------|-------------|-----------|---------------------|-----------|--------------------------|
+| Búsqueda manual en Google | Baja | Limitada | Baja (ruido alto) | Lenta | Sí |
+| Expansión con tesauro | Media | Media | Media | Rápida | No |
+| QueryFission v1 (Google-only) | Baja-Media | Alta | Media (genérica) | Muy rápida | Opcional |
+| **QueryFission v2 (Multifuente)** | **Media** | **Muy Alta** | **Alta (adaptada)** | **Rápida** | **Opcional (solo validación)** |
+| Agentes RAG completos | Alta | Muy Alta | Muy Alta | Lenta | Sí (o base local grande) |
+
+### ✅ Cuándo usar QueryFission v2:
+- Investigadores académicos que necesitan cubrir perspectivas múltiples (teórica, empírica, legal).
+- Abogados que buscan jurisprudencia por artículo específico en portales locales.
+- Desarrolladores que combinan documentación oficial, foros y papers técnicos.
+- Cualquier usuario que valore **privacidad** (todo local) y **control** sobre la estrategia de búsqueda.
+
+### ❌ Cuándo considerar alternativas:
+- Si necesitas búsqueda en tiempo real con indexación actualizada al minuto (usar APIs cloud).
+- Si tu tema requiere análisis de millones de documentos (considerar RAG con base vectorial).
+- Si no dispones de al menos 8 GB de VRAM libre (aunque con CPU + modelos tiny es posible, será más lento).
+
+**Recomendación concreta**: QueryFission v2 es la alternativa ideal para investigadores, profesionales legales y técnicos que necesitan rápidamente múltiples vías de búsqueda *inteligentemente enrutadas*, sin depender de servicios en la nube ni de costosas APIs. Con un modelo local pequeño, toda la inteligencia corre en tu máquina, con privacidad total y costos marginales.
+
+---
+
+## 12. Referencias y Recursos
+
+### Documentación Técnica
+- Ollama: https://github.com/ollama/ollama
+- SentenceTransformers: https://www.sbert.net/
+- Pydantic v2: https://docs.pydantic.dev/latest/
+- SearXNG: https://docs.searxng.org/
+- Streamlit: https://docs.streamlit.io/
+
+### Investigación Académica Relevante
+- *"Query Expansion by Prompting Large Language Models"* – ACL 2024.
+- *"Generate then Retrieve: Enhancing RAG with LLM-generated queries"* – EMNLP 2024.
+- *"Source-Aware Query Reformulation for Multi-Source Information Retrieval"* – CIKM 2024.
+- *"Legal Question Answering with Article-Aware Prompting"* – ICAIL 2024.
+
+### Portales Legales de Referencia (para inyección automática de `site:`)
+- Argentina: `cij.gov.ar`, `csjn.gob.ar`, `justicia.gob.ar`
+- México: `pjecz.gob.mx`, `scjn.gob.mx`, `dof.gob.mx`
+- España: `boe.es`, `poderjudicial.es`, `tsj.es`
+- Internacional: `icj-cij.org`, `echr.coe.int`, `worldcourts.com`
+
+### Modelos Recomendados para QueryFission v2
+```bash
+# Balance óptimo calidad/velocidad
+ollama pull gemma2:4b
+
+# Máxima velocidad para desarrollo
+ollama pull phi3:mini
+
+# Alternativa con buen soporte en español
+ollama pull qwen2.5:3b
+
+# Para temas legales complejos (si hay VRAM)
+ollama pull mistral:7b
+```
+
+---
+
+> **Nota final**: QueryFission v2 no reemplaza el criterio del investigador, sino que lo amplifica. La herramienta genera *candidatos de búsqueda* inteligentes; la selección final, el análisis crítico y la síntesis siguen siendo responsabilidad humana. Úsala como un "asistente de estrategia de búsqueda", no como un oráculo infalible.
+
+*Documento generado con QueryFission v2 | Versión 2.0 | Mayo 2026*

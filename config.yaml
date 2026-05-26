@@ -1,0 +1,24 @@
+modelo: google/gemma-4-e2b
+endpoint: http://192.168.100.20:1234/v1
+temperature: 0.1
+num_predict: 8192
+
+# Parámetros del pipeline
+usar_kernel: true
+consultas_por_fuente: 3
+max_palabras_consulta_default: 8
+umbral_deduplicacion: 0.92
+
+# Validación opcional
+validar_con_buscador: false
+searxng_url: http://localhost:8080
+score_minimo_validacion: 1.0
+
+# Persistencia
+guardar_estado: true
+estado_archivo: "estado_queryfission_v2.json"
+salida_formato: "markdown"
+
+# Logging
+log_level: "INFO"
+log_dir: "logs"

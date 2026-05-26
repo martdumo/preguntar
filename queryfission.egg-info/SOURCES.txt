@@ -1,0 +1,15 @@
+README.md
+pyproject.toml
+queryfission/__init__.py
+queryfission/backend.py
+queryfission/cli.py
+queryfission/core.py
+queryfission/engine.py
+queryfission/esquemas.py
+queryfission/utils.py
+queryfission.egg-info/PKG-INFO
+queryfission.egg-info/SOURCES.txt
+queryfission.egg-info/dependency_links.txt
+queryfission.egg-info/entry_points.txt
+queryfission.egg-info/requires.txt
+queryfission.egg-info/top_level.txt
